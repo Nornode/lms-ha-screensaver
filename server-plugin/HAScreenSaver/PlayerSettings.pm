@@ -90,7 +90,7 @@ sub handler {
                     my $pk = "pref_$k";
                     next unless defined $params->{$pk};
                     my $val = _trim($params->{$pk});
-                    if ($ENTITY_KEYS{$k} && lc($val) eq 'none') {
+                    if ($ENTITY_KEYS{$k} && Plugins::HAScreenSaver::Plugin::isHiddenOverride($val)) {
                         $val = 'none';
                     }
                     $params->{$pk} = $val;

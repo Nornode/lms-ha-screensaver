@@ -490,6 +490,7 @@ function _drawSensorCell(self, surf, sensor, x, y, width, height, align, labelFo
 
     local valColor = sensor.ok and colValue or colStale
     local valStr   = sensor.value or "--"
+    if valStr == "" then valStr = "--" end
     local unitStr  = (valStr ~= "--" and sensor.unit) or ""
 
     if align == "row" then
@@ -639,7 +640,7 @@ function _drawOnScreen(self, surf)
     local weatherPath = Model.resolveWeatherIconPath(state.weatherIcon, colors.isLight)
     local hasWeatherHint = (weatherPath ~= nil)
     local hasTopBar   = state.alarmActive or (state.alertActive and state.alertText ~= "")
-    local layout      = Model.computeLayout(w, h, #state.sensors, hasTopBar, hasWeatherHint, styleOpts)
+    local layout      = Model.computeLayout(w, h, state.sensors, hasTopBar, hasWeatherHint, styleOpts)
     local weatherScale = layout.scale * (layout.weatherScale or 1.0)
     local weatherImg  = weatherPath and self:_getIcon(weatherPath, weatherScale) or nil
     if not weatherImg and colors.isLight and state.weatherIcon ~= "" then
@@ -649,7 +650,11 @@ function _drawOnScreen(self, surf)
         end
     end
     if hasWeatherHint and not weatherImg then
-        layout = Model.computeLayout(w, h, #state.sensors, hasTopBar, false, styleOpts)
+        layout = Model.computeLayout(w, h, state.sensors, hasTopBar, false, styleOpts)
+    elseif weatherImg then
+        local ww, _ = weatherImg:getSize()
+        styleOpts.weatherWidth = ww
+        layout = Model.computeLayout(w, h, state.sensors, hasTopBar, true, styleOpts)
     end
 
     local clockFontPath = Model.resolveFontPath(state.fontName)
@@ -772,45 +777,12 @@ function _drawOnScreen(self, surf)
             local valueFont = self:_getFont("fonts/FreeSansBold.ttf", layout.valueFontSize)
             local unitFont  = self:_getFont("fonts/FreeSans.ttf", layout.unitFontSize)
 
-            if labelFont and valueFont and unitFont then
-                if layout.isPortrait and layout.cells then
-                    local cellCount = math.min(count, #layout.cells)
-                    for i = 1, cellCount do
-                        local c = layout.cells[i]
-                        self:_drawSensorCell(surf, state.sensors[i], c.x, c.y, c.w, c.h, c.align, labelFont, valueFont, unitFont, layout, colors)
-                    end
-                else
-                    local sidePad = layout.sidePad
-                    local sideW = math.floor((w - (sidePad * 2) - centerReserveW) / 2)
-                    local leftX = sidePad
-                    local rightX = w - sidePad - sideW
-
-                    if count == 1 then
-                        self:_drawSensorCell(surf, state.sensors[1], leftX, areaTop, sideW, areaHeight, "left", labelFont, valueFont, unitFont, layout, colors)
-                    elseif count == 2 then
-                        self:_drawSensorCell(surf, state.sensors[1], leftX, areaTop, sideW, areaHeight, "left", labelFont, valueFont, unitFont, layout, colors)
-                        self:_drawSensorCell(surf, state.sensors[2], rightX, areaTop, sideW, areaHeight, "right", labelFont, valueFont, unitFont, layout, colors)
-                    elseif layout.sensorRows == 1 then
-                        local colGap = math.max(4, math.floor(sidePad / 2))
-                        local subW = math.floor((sideW - colGap) / 2)
-                        self:_drawSensorCell(surf, state.sensors[1], leftX,                 areaTop, subW, areaHeight, "left",   labelFont, valueFont, unitFont, layout, colors)
-                        self:_drawSensorCell(surf, state.sensors[2], leftX + subW + colGap, areaTop, subW, areaHeight, "center", labelFont, valueFont, unitFont, layout, colors)
-                        if count == 3 then
-                            self:_drawSensorCell(surf, state.sensors[3], rightX, areaTop, sideW, areaHeight, "right", labelFont, valueFont, unitFont, layout, colors)
-                        else
-                            self:_drawSensorCell(surf, state.sensors[3], rightX,                 areaTop, subW, areaHeight, "center", labelFont, valueFont, unitFont, layout, colors)
-                            self:_drawSensorCell(surf, state.sensors[4], rightX + subW + colGap, areaTop, subW, areaHeight, "right",  labelFont, valueFont, unitFont, layout, colors)
-                        end
-                    else
-                        local rowH = math.floor(areaHeight / 2)
-                        self:_drawSensorCell(surf, state.sensors[1], leftX,  areaTop,        sideW, rowH, "left",  labelFont, valueFont, unitFont, layout, colors)
-                        self:_drawSensorCell(surf, state.sensors[2], rightX, areaTop,        sideW, rowH, "right", labelFont, valueFont, unitFont, layout, colors)
-                        if state.sensors[3] then
-                            self:_drawSensorCell(surf, state.sensors[3], leftX,  areaTop + rowH, sideW, rowH, "left",  labelFont, valueFont, unitFont, layout, colors)
-                        end
-                        if state.sensors[4] then
-                            self:_drawSensorCell(surf, state.sensors[4], rightX, areaTop + rowH, sideW, rowH, "right", labelFont, valueFont, unitFont, layout, colors)
-                        end
+            if labelFont and valueFont and unitFont and layout.cells then
+                for i = 1, #layout.cells do
+                    local c = layout.cells[i]
+                    local s = state.sensors[c.sensorIndex or i]
+                    if s then
+                        self:_drawSensorCell(surf, s, c.x, c.y, c.w, c.h, c.align, labelFont, valueFont, unitFont, layout, colors)
                     end
                 end
             end

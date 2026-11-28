@@ -56,7 +56,23 @@ assertEq(st.weatherIcon,    "rainy",            "Weather icon parsed")
 assertEq(st.alertActive,    true,               "Alert active parsed")
 assertEq(st.alertText,      "Open: Front Door", "Alert text parsed")
 assertEq(#st.sensors,       4,                  "Sensors capped at 4")
+assertEq(st.sensors[1].slot, nil,               "Missing slot stays nil")
 assertEq(Model.formatSensorDisplay(st.sensors[1]), "6.2°C", "Sensor display joins value + unit")
+
+local stSlots = Model.newState()
+Model.applyServerPayload(stSlots, {
+    poll_interval = 60,
+    sensors_loop = {
+        { slot = 1, label = "Power", value = "-0.23", unit = "kW", ok = 1 },
+        { slot = 3, label = "Out",   value = "6.2",   unit = "°C", ok = 1 },
+        { slot = 4, label = "In",    value = "21.5",  unit = "°C", ok = 1 },
+        { slot = 9, label = "Bad",   value = "0",     unit = "",   ok = 1 },
+    },
+}, 10000)
+assertEq(stSlots.sensors[1].slot, 1,   "Valid slot 1 parsed")
+assertEq(stSlots.sensors[2].slot, 3,   "Valid slot 3 parsed")
+assertEq(stSlots.sensors[3].slot, 4,   "Valid slot 4 parsed")
+assertEq(stSlots.sensors[4].slot, nil, "Out-of-range slot 9 ignored")
 
 -- 4. Staleness expiry (zero long-term caching on radio)
 local changedFresh = Model.expireIfStale(st, 10000 + 120000) -- 120s <= 150s (2.5 * 60s)
@@ -308,6 +324,64 @@ for _, sc in ipairs(testScreens) do
         end
     end
 end
+
+-- 8. Issue #4: Slot-aware 1-row widescreen expansion + Baby (320x240) full compatibility
+local baby2 = Model.computeLayout(320, 240, { { slot = 1 }, { slot = 4 } }, true, true)
+assertEq(baby2.sensorRows,     1,      "Baby 2-sensor (even with slot gap 1,4) keeps 1 row")
+assertEq(baby2.sensorCols,     2,      "Baby 2-sensor keeps 2 cols")
+assertEq(baby2.bottomBandY,    168,    "Baby 2-sensor bottomBandY=168")
+assertEq(baby2.clockFontSize,  96,     "Baby 2-sensor clockFontSize=96")
+assertEq(baby2.valueFontSize,  28,     "Baby 2-sensor valueFontSize=28")
+assertEq(#baby2.cells,         2,      "Baby 2-sensor emits 2 cells")
+assertEq(baby2.cells[1].x,     12,     "Baby 2-sensor cell 1 x=12")
+assertEq(baby2.cells[1].w,     114,    "Baby 2-sensor cell 1 w=114")
+assertEq(baby2.cells[1].align, "left", "Baby 2-sensor cell 1 align=left")
+assertEq(baby2.cells[2].x,     194,    "Baby 2-sensor cell 2 x=194")
+assertEq(baby2.cells[2].w,     114,    "Baby 2-sensor cell 2 w=114")
+assertEq(baby2.cells[2].align, "right","Baby 2-sensor cell 2 align=right")
+
+local baby2NoWx = Model.computeLayout(320, 240, { { slot = 1 }, { slot = 3 } }, false, false)
+assertEq(baby2NoWx.cells[1].w, 148, "Baby 2-sensor without weather cell 1 w=148")
+assertEq(baby2NoWx.cells[2].w, 148, "Baby 2-sensor without weather cell 2 w=148")
+
+local baby3 = Model.computeLayout(320, 240, { { slot = 1 }, { slot = 3 }, { slot = 4 } }, true, true)
+assertEq(baby3.sensorRows,    2,   "Baby 3-sensor keeps 2x2 grid")
+assertEq(baby3.bottomBandY,   134, "Baby 3-sensor bottomBandY=134")
+assertEq(baby3.cells[1].w,    114, "Baby 3-sensor cell 1 w=114")
+assertEq(baby3.cells[3].w,    114, "Baby 3-sensor cell 3 w=114")
+
+local touch134 = Model.computeLayout(480, 272, { { slot = 1 }, { slot = 3 }, { slot = 4 } }, true, true)
+assertEq(touch134.sensorRows,           1,        "480x272 [S1, none, S3, S4] uses 1 row")
+assertEq(#touch134.cells,               3,        "480x272 [S1, none, S3, S4] emits 3 cells")
+assertEq(touch134.cells[1].x,           14,       "480x272 S1 x=14")
+assertEq(touch134.cells[1].w,           187,      "480x272 S1 widens to 187px")
+assertEq(touch134.cells[1].align,       "left",   "480x272 S1 align=left")
+assertEq(touch134.cells[1].sensorIndex, 1,        "480x272 S1 sensorIndex=1")
+assertEq(touch134.cells[2].x,           279,      "480x272 S3 x=279")
+assertEq(touch134.cells[2].w,           90,       "480x272 S3 w=90")
+assertEq(touch134.cells[2].align,       "center", "480x272 S3 align=center")
+assertEq(touch134.cells[3].x,           376,      "480x272 S4 x=376")
+assertEq(touch134.cells[3].w,           90,       "480x272 S4 w=90")
+assertEq(touch134.cells[3].align,       "right",  "480x272 S4 align=right")
+
+local touch123 = Model.computeLayout(480, 272, { { slot = 1 }, { slot = 2 }, { slot = 3 } }, true, true)
+assertEq(touch123.cells[1].w, 90,  "480x272 [S1, S2, S3, none] S1 w=90")
+assertEq(touch123.cells[2].w, 90,  "480x272 [S1, S2, S3, none] S2 w=90")
+assertEq(touch123.cells[3].w, 187, "480x272 [S1, S2, S3, none] S3 widens to 187px")
+
+local pi1024 = Model.computeLayout(1024, 600, { { slot = 1 }, { slot = 3 }, { slot = 4 } }, true, true)
+assertEq(pi1024.sensorRows, 1,   "1024x600 Pi display (aspect 1.71 >= 1.65) uses 1 row")
+assertEq(pi1024.cells[1].w, 397, "1024x600 [S1, none, S3, S4] widens S1 to 397px")
+assertEq(pi1024.cells[2].w, 191, "1024x600 [S1, none, S3, S4] S3 w=191px")
+assertEq(pi1024.cells[3].w, 191, "1024x600 [S1, none, S3, S4] S4 w=191px")
+
+local emptyAll = Model.computeLayout(1024, 600, {}, true, false)
+assertEq(emptyAll.bottomBandY, nil, "All slots empty + no weather falls back to no-sensor clock")
+assertEq(#emptyAll.cells,      0,   "All slots empty produces 0 cells")
+
+local jive3 = Model.computeLayout(240, 320, { { slot = 1 }, { slot = 3 }, { slot = 4 } }, true, true)
+assertEq(jive3.sensorRows, 2,   "240x320 portrait compacts 3 active sensors to 2x2")
+assertEq(jive3.cells[3].w, 220, "240x320 portrait 3rd sensor spans fullW=220")
 
 print(string.format("Lua unit tests: %d passed, %d failed", passed, failed))
 if failed > 0 then

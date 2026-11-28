@@ -1019,6 +1019,37 @@ is(Plugins::HAScreenSaver::Plugin::formatWeatherIcon({ state => 'unknown' }),   
         push @missingIcons, $p unless -f $p;
     }
     is(scalar(@missingIcons), 0, 'All 33 weather/alarm/door PNG icons exist in radio-applet/HAScreenSaver/');
+
+    # Issue #4: Empty-slot aliases & slot => 1..4 preservation
+    for my $alias (qw(none NONE nothing empty spacer -)) {
+        ok(Plugins::HAScreenSaver::Plugin::isHiddenOverride("  $alias  "), "isHiddenOverride matches alias '$alias'");
+    }
+    ok(!Plugins::HAScreenSaver::Plugin::isHiddenOverride('sensor.power_grid'), 'isHiddenOverride rejects real entity');
+
+    my $cOneRow = MockClient->new(id => 'cc:dd:ee:00:00:99', name => 'Jivelite Pi');
+    my $cpOneRow = $prefs->client($cOneRow);
+    $cpOneRow->set('player_sensor2_entity', 'nothing');
+    $prefs->set('sensor3_entity', 'sensor.outside_temp');
+    $prefs->set('sensor3_label',  'Out');
+    $prefs->set('sensor4_entity', 'sensor.inside_temp');
+    $prefs->set('sensor4_label',  'In');
+
+    my $cfgOneRow = Plugins::HAScreenSaver::Plugin::resolveEffectiveConfig($prefs, $cOneRow);
+    is(scalar(@{ $cfgOneRow->{slots} }), 3, 'resolveEffectiveConfig compacts [S1, nothing, S3, S4] to 3 active slots');
+    is($cfgOneRow->{slots}[0]{slot}, 1, 'Compacted slot 0 preserves original slot => 1');
+    is($cfgOneRow->{slots}[1]{slot}, 3, 'Compacted slot 1 preserves original slot => 3');
+    is($cfgOneRow->{slots}[2]{slot}, 4, 'Compacted slot 2 preserves original slot => 4');
+
+    my $fmtSlot = Plugins::HAScreenSaver::Plugin::formatSensorState(
+        { state => '-0.23', attributes => { unit_of_measurement => 'kW' } },
+        { slot => 1, label => 'Grid', decimals => 2, unit => '' }
+    );
+    is($fmtSlot->{slot}, 1, 'formatSensorState preserves slot => 1');
+    my $fmtUnavail = Plugins::HAScreenSaver::Plugin::formatSensorState(
+        undef,
+        { slot => 3, label => 'Out', unit => 'C' }
+    );
+    is($fmtUnavail->{slot}, 3, 'formatSensorState preserves slot => 3 when unavailable');
 }
 
 done_testing();

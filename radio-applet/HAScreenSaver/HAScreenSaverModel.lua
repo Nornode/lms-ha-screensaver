@@ -344,7 +344,14 @@ function M.applyServerPayload(state, data, nowMs)
         for i = 1, count do
             local item = data.sensors_loop[i]
             if type(item) == "table" then
+                local slotNum = tonumber(item.slot)
+                if slotNum and (slotNum < 1 or slotNum > 4) then
+                    slotNum = nil
+                elseif slotNum then
+                    slotNum = math.floor(slotNum)
+                end
                 parsed[#parsed + 1] = {
+                    slot  = slotNum,
                     label = (type(item.label) == "string") and item.label or "",
                     value = (type(item.value) == "string") and item.value or "--",
                     unit  = (type(item.unit) == "string") and item.unit or "",
@@ -442,10 +449,11 @@ function M.formatSensorDisplay(sensor)
     return val .. unit
 end
 
-function M.computeLayout(screenW, screenH, sensorCount, hasTopBar, hasWeather, styleOpts)
+function M.computeLayout(screenW, screenH, sensorsOrCount, hasTopBar, hasWeather, styleOpts)
     local w = screenW or 320
     local h = screenH or 240
-    local n = sensorCount or 0
+    local sensors = (type(sensorsOrCount) == "table") and sensorsOrCount or nil
+    local n = sensors and #sensors or (tonumber(sensorsOrCount) or 0)
     if n > 4 then n = 4 end
 
     local opts        = (type(styleOpts) == "table") and styleOpts or nil
@@ -678,6 +686,102 @@ function M.computeLayout(screenW, screenH, sensorCount, hasTopBar, hasWeather, s
         layout.labelFontSize = math.max(8, S(10))
         layout.valueFontSize = math.max(12, S(20))
         layout.unitFontSize  = math.max(9, S(12))
+    end
+
+    if hasBottom and layout.bottomBandY and n > 0 then
+        local areaTop        = layout.bottomBandY + layout.areaPad
+        local areaHeight     = h - areaTop - layout.areaPad
+        local sidePad        = layout.sidePad
+        local weatherW       = (opts and tonumber(opts.weatherWidth)) or math.floor(56 * scale * layout.weatherScale + 0.5)
+        local centerReserveW = (hasWeather == true) and (weatherW + layout.weatherPad) or 0
+        local sideW          = math.floor((w - (sidePad * 2) - centerReserveW) / 2)
+        local leftX          = sidePad
+        local rightX         = w - sidePad - sideW
+        local colGap         = math.max(4, math.floor(sidePad / 2))
+        local subW           = math.floor((sideW - colGap) / 2)
+
+        local hasSlots = false
+        if sensors and layout.sensorRows == 1 and (w / h) >= 1.65 then
+            hasSlots = true
+            for i = 1, n do
+                local s = sensors[i]
+                local slotNum = s and tonumber(s.slot)
+                if not slotNum or slotNum < 1 or slotNum > 4 then
+                    hasSlots = false
+                    break
+                end
+            end
+        end
+
+        if hasSlots then
+            local leftIdx  = {}
+            local rightIdx = {}
+            for i = 1, n do
+                if tonumber(sensors[i].slot) <= 2 then
+                    leftIdx[#leftIdx + 1] = i
+                else
+                    rightIdx[#rightIdx + 1] = i
+                end
+            end
+
+            if #leftIdx == 1 then
+                layout.cells[#layout.cells + 1] = {
+                    x = leftX, y = areaTop, w = sideW, h = areaHeight,
+                    align = "left", sensorIndex = leftIdx[1],
+                }
+            elseif #leftIdx >= 2 then
+                layout.cells[#layout.cells + 1] = {
+                    x = leftX, y = areaTop, w = subW, h = areaHeight,
+                    align = "left", sensorIndex = leftIdx[1],
+                }
+                layout.cells[#layout.cells + 1] = {
+                    x = leftX + subW + colGap, y = areaTop, w = subW, h = areaHeight,
+                    align = "center", sensorIndex = leftIdx[2],
+                }
+            end
+
+            if #rightIdx == 1 then
+                layout.cells[#layout.cells + 1] = {
+                    x = rightX, y = areaTop, w = sideW, h = areaHeight,
+                    align = "right", sensorIndex = rightIdx[1],
+                }
+            elseif #rightIdx >= 2 then
+                layout.cells[#layout.cells + 1] = {
+                    x = rightX, y = areaTop, w = subW, h = areaHeight,
+                    align = "center", sensorIndex = rightIdx[1],
+                }
+                layout.cells[#layout.cells + 1] = {
+                    x = rightX + subW + colGap, y = areaTop, w = subW, h = areaHeight,
+                    align = "right", sensorIndex = rightIdx[2],
+                }
+            end
+        elseif layout.sensorRows == 1 then
+            if n == 1 then
+                layout.cells[1] = { x = leftX, y = areaTop, w = sideW, h = areaHeight, align = "left", sensorIndex = 1 }
+            elseif n == 2 then
+                layout.cells[1] = { x = leftX,  y = areaTop, w = sideW, h = areaHeight, align = "left",  sensorIndex = 1 }
+                layout.cells[2] = { x = rightX, y = areaTop, w = sideW, h = areaHeight, align = "right", sensorIndex = 2 }
+            elseif n == 3 then
+                layout.cells[1] = { x = leftX,                 y = areaTop, w = subW,  h = areaHeight, align = "left",   sensorIndex = 1 }
+                layout.cells[2] = { x = leftX + subW + colGap, y = areaTop, w = subW,  h = areaHeight, align = "center", sensorIndex = 2 }
+                layout.cells[3] = { x = rightX,                y = areaTop, w = sideW, h = areaHeight, align = "right",  sensorIndex = 3 }
+            else
+                layout.cells[1] = { x = leftX,                  y = areaTop, w = subW, h = areaHeight, align = "left",   sensorIndex = 1 }
+                layout.cells[2] = { x = leftX + subW + colGap,  y = areaTop, w = subW, h = areaHeight, align = "center", sensorIndex = 2 }
+                layout.cells[3] = { x = rightX,                 y = areaTop, w = subW, h = areaHeight, align = "center", sensorIndex = 3 }
+                layout.cells[4] = { x = rightX + subW + colGap, y = areaTop, w = subW, h = areaHeight, align = "right",  sensorIndex = 4 }
+            end
+        elseif layout.sensorRows == 2 then
+            local rowH = math.floor(areaHeight / 2)
+            layout.cells[1] = { x = leftX,  y = areaTop, w = sideW, h = rowH, align = "left",  sensorIndex = 1 }
+            layout.cells[2] = { x = rightX, y = areaTop, w = sideW, h = rowH, align = "right", sensorIndex = 2 }
+            if n >= 3 then
+                layout.cells[3] = { x = leftX,  y = areaTop + rowH, w = sideW, h = rowH, align = "left",  sensorIndex = 3 }
+            end
+            if n >= 4 then
+                layout.cells[4] = { x = rightX, y = areaTop + rowH, w = sideW, h = rowH, align = "right", sensorIndex = 4 }
+            end
+        end
     end
 
     return applyStyleAdjustments()

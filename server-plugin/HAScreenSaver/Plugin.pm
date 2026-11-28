@@ -17,7 +17,7 @@ use Slim::Utils::Log;
 use Slim::Utils::Prefs;
 use Slim::Web::Pages;
 
-our $VERSION = '2.0.1';
+our $VERSION = '2.0.2';
 
 my $log = Slim::Utils::Log->addLogCategory({
     category     => 'plugin.hascreensaver',
@@ -352,9 +352,12 @@ sub playerPrefKeys {
     );
 }
 
+my %HIDDEN_OVERRIDE_ALIASES = map { $_ => 1 } qw(none nothing empty spacer -);
+
 sub isHiddenOverride {
     my ($val) = @_;
-    return lc(_trim($val)) eq 'none' ? 1 : 0;
+    my $norm = lc(_trim($val));
+    return $HIDDEN_OVERRIDE_ALIASES{$norm} ? 1 : 0;
 }
 
 sub resolveEffectiveConfig {
@@ -482,6 +485,7 @@ sub resolveEffectiveConfig {
             }
             push @slots, {
                 index    => scalar(@slots),
+                slot     => $i,
                 entity   => $pEntity,
                 label    => _trim($cprefs->get("player_sensor${i}_label")),
                 decimals => $dec,
@@ -489,9 +493,10 @@ sub resolveEffectiveConfig {
             };
         } else {
             my $gEntity = $prefObj ? _trim($prefObj->get("sensor${i}_entity")) : '';
-            next if $gEntity eq '';
+            next if $gEntity eq '' || isHiddenOverride($gEntity);
             push @slots, {
                 index    => scalar(@slots),
+                slot     => $i,
                 entity   => $gEntity,
                 label    => _trim($prefObj->get("sensor${i}_label")),
                 decimals => _trim($prefObj->get("sensor${i}_decimals")),
@@ -695,9 +700,11 @@ sub parseStateTranslatedResponse {
 sub formatSensorState {
     my ($stateData, $slot, $translatedText) = @_;
     my $label = _trim($slot->{label});
+    my @slotMeta = (defined $slot->{slot} && $slot->{slot} ne '') ? (slot => int($slot->{slot})) : ();
 
     if (!ref($stateData) || !defined $stateData->{state}) {
         return {
+            @slotMeta,
             label => $label,
             value => '--',
             unit  => _trim($slot->{unit}),
@@ -709,6 +716,7 @@ sub formatSensorState {
     my $lc  = lc($raw);
     if ($raw eq '' || $lc eq 'unknown' || $lc eq 'unavailable') {
         return {
+            @slotMeta,
             label => $label,
             value => '--',
             unit  => _trim($slot->{unit}),
@@ -731,6 +739,7 @@ sub formatSensorState {
         }
 
         return {
+            @slotMeta,
             label => $label,
             value => $value,
             unit  => $unit,
@@ -758,6 +767,7 @@ sub formatSensorState {
     }
 
     return {
+        @slotMeta,
         label => $label,
         value => $value,
         unit  => $unit,
