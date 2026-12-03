@@ -175,6 +175,11 @@ end
 function _requestRedraw(self)
     if self.canvas then
         self.canvas:reDraw()
+        -- The canvas has no skin size on some players (e.g. Touch), so its own
+        -- dirty region is empty; mark the whole screen dirty instead.
+        if Framework.reDraw then
+            pcall(function() Framework:reDraw(nil) end)
+        end
     end
 end
 
