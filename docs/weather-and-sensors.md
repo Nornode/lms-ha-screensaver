@@ -41,6 +41,19 @@ Configure 1 to 4 entities under **Home Assistant Sensors — Global Defaults**:
   - **Portrait (`240×320`)**: 1 sensor centers full-width; 2 sensors stack as full-width horizontal rows; 3–4 sensors use a 2×2 grid.
 - **Optional Alert / Door Banner**: Displays an alert pill with a door icon in the top-left corner **only** when active (automatically hidden when `off`, `closed`, `none`, `ok`, or empty).
 
+### Rotating a Slot Between Entities
+
+One slot can alternate between several entities – for example slot 4 showing *Solar* and then *Load*. Separate the entries with `|` in the slot's fields (global defaults and per-radio overrides alike):
+
+| Entity ID | Label | Decimals | Unit |
+|---|---|---|---|
+| `sensor.pv_power\|sensor.load_power` | `Solar\|Load` | `1\|0` | `kW` |
+
+- The slot switches to the next entity once per **Update Interval**. Selection is stateless (`int(time / interval) % count`), so every radio sharing the slot shows the same entry at the same time, and only the active entity is fetched from Home Assistant on each poll.
+- Label, decimals and unit may have fewer parts than the entity field: entries without their own part reuse the **last** part given (so a single `kW` applies to all). An explicitly empty part (e.g. `Solar|`) stays empty.
+- A field without `|` behaves exactly as before.
+- To rotate faster, lower the **Update Interval** (minimum 10 seconds); this also raises the request rate to Home Assistant.
+
 ---
 
 ## Per-Radio Overrides
@@ -54,6 +67,7 @@ Rules for every player override:
 1. **Leave blank / Use Global Default** → inherits the Global Default.
 2. **Enter an Entity ID / choose an option** → overrides that item for this radio only.
 3. **Enter `none`** (for weather, alert, or sensor slots) → hides a Global Default on this radio.
+   A sensor override may also rotate between entities with `|` – see [Rotating a Slot Between Entities](#rotating-a-slot-between-entities).
 4. **Reset Overrides** → clears all custom settings on this radio in one click.
 
 *Squeezebox Controller (`jive`)* automatically follows the currently selected player's overrides and alarm status, falling back to Global Defaults if no player is selected.

@@ -1052,4 +1052,67 @@ is(Plugins::HAScreenSaver::Plugin::formatWeatherIcon({ state => 'unknown' }),   
     is($fmtUnavail->{slot}, 3, 'formatSensorState preserves slot => 3 when unavailable');
 }
 
+# Sensor rotation: "a|b" in one slot alternates per poll interval (stateless, server-side)
+{
+    my $rp = Slim::Utils::Prefs::preferences('test.rotation');
+    $rp->set('poll_interval',    '10');
+    $rp->set('sensor1_entity',   'sensor.single');
+    $rp->set('sensor1_label',    'Single');
+    $rp->set('sensor1_decimals', '2');
+    $rp->set('sensor4_entity',   'sensor.pv_power | sensor.load_power');
+    $rp->set('sensor4_label',    'Solar|Load');
+    $rp->set('sensor4_decimals', '1|0');
+    $rp->set('sensor4_unit',     'kW');
+
+    my $at = sub { Plugins::HAScreenSaver::Plugin::resolveEffectiveConfig($rp, $_[0], $_[1]) };
+
+    my $t0 = $at->(undef, 1000);    # int(1000 / 10) % 2 = 0
+    my $t1 = $at->(undef, 1010);    # int(1010 / 10) % 2 = 1
+    is(scalar(@{ $t0->{slots} }), 2,                  'Rotating slot still yields one slot');
+    is($t0->{slots}[1]{slot},     4,                  'Rotating slot keeps slot => 4');
+    is($t0->{slots}[1]{entity},   'sensor.pv_power',  'Rotation index 0 picks first entity');
+    is($t0->{slots}[1]{label},    'Solar',            'Rotation index 0 picks first label');
+    is($t0->{slots}[1]{decimals}, '1',                'Rotation index 0 picks first decimals');
+    is($t0->{slots}[1]{unit},     'kW',               'Single unit applies to entry 0');
+    is($t1->{slots}[1]{entity},   'sensor.load_power', 'Rotation index 1 picks second entity');
+    is($t1->{slots}[1]{label},    'Load',             'Rotation index 1 picks second label');
+    is($t1->{slots}[1]{decimals}, '0',                'Rotation index 1 picks second decimals');
+    is($t1->{slots}[1]{unit},     'kW',               'Single unit applies to entry 1 (last part reused)');
+    is($at->(undef, 1019)->{slots}[1]{entity}, 'sensor.load_power', 'Index holds for the whole poll interval');
+    is($at->(undef, 1020)->{slots}[1]{entity}, 'sensor.pv_power',   'Index wraps back to first entity');
+
+    is_deeply($t1->{slots}[0], { index => 0, slot => 1, entity => 'sensor.single', label => 'Single', decimals => '2', unit => '' },
+        'Single-entity slot unchanged by rotation');
+
+    $rp->set('sensor1_label', 'In | Out');
+    is($at->(undef, 1010)->{slots}[0]{label}, 'In | Out', 'Single-entity slot keeps a literal | in its label');
+    $rp->set('sensor1_label', 'Single');
+
+    # Mismatched part counts: missing parts reuse the last given part, explicit empty part stays empty
+    $rp->set('sensor4_entity',   'sensor.a|sensor.b|sensor.c');
+    $rp->set('sensor4_label',    'A|');
+    $rp->set('sensor4_decimals', '1');
+    my $m2 = $at->(undef, 1020);    # int(102) % 3 = 0
+    is($m2->{slots}[1]{label}, 'A', 'Mismatched: entry 0 label from its own part');
+    my $m3 = $at->(undef, 1040);    # int(104) % 3 = 2
+    is($m3->{slots}[1]{entity},   'sensor.c', 'Mismatched: three-way rotation reaches entry 2');
+    is($m3->{slots}[1]{label},    '',         'Mismatched: explicit empty last label part reused');
+    is($m3->{slots}[1]{decimals}, '1',        'Mismatched: single decimals applies to entry 2');
+
+    # Per-player override rotates too; hidden-override aliases still hide the slot
+    my $rc = MockClient->new(id => 'aa:bb:cc:dd:ee:77', name => 'Rotation Radio');
+    my $rcp = $rp->client($rc);
+    $rcp->set('player_sensor4_entity', 'sensor.indoor|sensor.outdoor');
+    $rcp->set('player_sensor4_label',  'In|Out');
+    $rcp->set('player_sensor1_entity', 'spacer');
+    my $p0 = $at->($rc, 1000);
+    my $p1 = $at->($rc, 1010);
+    is(scalar(@{ $p0->{slots} }), 1,              'Player hidden alias still hides slot 1');
+    is($p0->{slots}[0]{entity},   'sensor.indoor',  'Player override rotation index 0');
+    is($p0->{slots}[0]{label},    'In',             'Player override label index 0');
+    is($p1->{slots}[0]{entity},   'sensor.outdoor', 'Player override rotation index 1');
+    is($p1->{slots}[0]{label},    'Out',            'Player override label index 1');
+    is($p1->{slots}[0]{decimals}, '1',              'Player override falls back to global decimals');
+}
+
 done_testing();

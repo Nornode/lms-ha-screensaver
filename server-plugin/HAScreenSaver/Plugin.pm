@@ -360,8 +360,19 @@ sub isHiddenOverride {
     return $HIDDEN_OVERRIDE_ALIASES{$norm} ? 1 : 0;
 }
 
+# "a|b|c" rotation: return part $idx; missing parts reuse the last given part.
+# $idx undef (single-entity slot) returns the whole value, so a literal "|" survives.
+sub _rotationPart {
+    my ($val, $idx) = @_;
+    return _trim(defined $val ? $val : '') unless defined $idx;
+    my @parts = map { _trim($_) } split /\|/, (defined $val ? $val : ''), -1;
+    return '' unless @parts;
+    return $idx < @parts ? $parts[$idx] : $parts[-1];
+}
+
 sub resolveEffectiveConfig {
-    my ($prefObj, $client) = @_;
+    my ($prefObj, $client, $now) = @_;
+    $now = time() unless defined $now;
 
     my $cprefs = ($client && $prefObj && $prefObj->can('client'))
         ? $prefObj->client($client)
@@ -474,35 +485,41 @@ sub resolveEffectiveConfig {
     my @slots;
     for my $i (1 .. 4) {
         my $pEntity = $cprefs ? _trim($cprefs->get("player_sensor${i}_entity")) : '';
+        my ($entity, $label, $dec, $unit);
         if (isHiddenOverride($pEntity)) {
             $hasOverrides = 1;
             next;
         } elsif ($pEntity ne '') {
             $hasOverrides = 1;
-            my $dec = _trim($cprefs->get("player_sensor${i}_decimals"));
+            $dec = _trim($cprefs->get("player_sensor${i}_decimals"));
             if ($dec eq '' && $prefObj) {
                 $dec = _trim($prefObj->get("sensor${i}_decimals"));
             }
-            push @slots, {
-                index    => scalar(@slots),
-                slot     => $i,
-                entity   => $pEntity,
-                label    => _trim($cprefs->get("player_sensor${i}_label")),
-                decimals => $dec,
-                unit     => _trim($cprefs->get("player_sensor${i}_unit")),
-            };
+            $entity = $pEntity;
+            $label  = $cprefs->get("player_sensor${i}_label");
+            $unit   = $cprefs->get("player_sensor${i}_unit");
         } else {
             my $gEntity = $prefObj ? _trim($prefObj->get("sensor${i}_entity")) : '';
             next if $gEntity eq '' || isHiddenOverride($gEntity);
-            push @slots, {
-                index    => scalar(@slots),
-                slot     => $i,
-                entity   => $gEntity,
-                label    => _trim($prefObj->get("sensor${i}_label")),
-                decimals => _trim($prefObj->get("sensor${i}_decimals")),
-                unit     => _trim($prefObj->get("sensor${i}_unit")),
-            };
+            $entity = $gEntity;
+            $label  = $prefObj->get("sensor${i}_label");
+            $dec    = $prefObj->get("sensor${i}_decimals");
+            $unit   = $prefObj->get("sensor${i}_unit");
         }
+
+        # Stateless rotation: only the entity active in this poll window is fetched.
+        my @entities = grep { $_ ne '' } map { _trim($_) } split /\|/, $entity;
+        next unless @entities;
+        my $pick = int($now / $pollInterval) % scalar(@entities);
+        my $part = @entities > 1 ? $pick : undef;
+        push @slots, {
+            index    => scalar(@slots),
+            slot     => $i,
+            entity   => $entities[$pick],
+            label    => _rotationPart($label, $part),
+            decimals => _rotationPart($dec,   $part),
+            unit     => _rotationPart($unit,  $part),
+        };
     }
 
     return {
