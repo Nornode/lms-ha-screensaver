@@ -59,10 +59,10 @@
 				<tr>
 					<td valign="top">[% idx %]</td>
 					<td>
-						<input type="text" class="stdedit" name="pref_[% ekey %]" value="[% prefs.$ekey | html %]" size="36" placeholder="[% defaults.$gekey | html %]" /><br/>
+						<input type="text" class="stdedit" name="pref_[% ekey %]" value="[% prefs.$ekey | html %]" size="64" placeholder="[% defaults.$gekey | html %]" /><br/>
 						<small>[% "PLUGIN_HASCREENSAVER_GLOBAL_DEFAULT_LABEL" | string %]: [% IF defaults.$gekey %]<code>[% defaults.$gekey | html %]</code>[% IF defaults.$glkey %] ([% defaults.$glkey | html %])[% END %][% ELSE %]<em>[% "PLUGIN_HASCREENSAVER_NOT_SET" | string %]</em>[% END %]</small>
 					</td>
-					<td valign="top"><input type="text" class="stdedit" name="pref_[% lkey %]" value="[% prefs.$lkey | html %]" size="12" placeholder="[% defaults.$glkey | html %]" /></td>
+					<td valign="top"><input type="text" class="stdedit" name="pref_[% lkey %]" value="[% prefs.$lkey | html %]" size="20" placeholder="[% defaults.$glkey | html %]" /></td>
 					<td valign="top"><input type="text" class="stdedit" name="pref_[% dkey %]" value="[% prefs.$dkey | html %]" size="3" placeholder="[% defaults.$gdkey | html %]" /></td>
 					<td valign="top"><input type="text" class="stdedit" name="pref_[% ukey %]" value="[% prefs.$ukey | html %]" size="6" placeholder="[% defaults.$gukey | html %]" /></td>
 				</tr>

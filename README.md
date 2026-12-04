@@ -66,7 +66,7 @@ flowchart LR
 ### 2. Configure Sensors & Optional Appearance
 Open **Settings → Plugins → Home Assistant Screensaver**:
 - **Home Assistant Connection**: Leave blank when running LMS as a Home Assistant Add-on (auto-connects via Supervisor API), or enter your HA URL + Long-Lived Access Token.
-- **Weather, Alert & Sensors 1–4**: Add your `weather.*` entity, optional door/alert entity, and up to 4 sensors.
+- **Weather, Alert & Sensors 1–4**: Add your `weather.*` entity, optional door/alert entity, and up to 4 sensors. A slot can rotate between several entities each poll (e.g. `sensor.pv_power|sensor.load_power`) – see [Rotating a Slot](docs/weather-and-sensors.md#rotating-a-slot-between-entities).
 - **Appearance (Optional)**: Keep defaults or customize background, weather glyph size, label size/weight, and hex colors globally or per player.
 
 ### 3. Install the Applet on Your Squeezebox
