@@ -17,7 +17,7 @@ use Slim::Utils::Log;
 use Slim::Utils::Prefs;
 use Slim::Web::Pages;
 
-our $VERSION = '2.0.2';
+our $VERSION = '2.1.0';
 
 my $log = Slim::Utils::Log->addLogCategory({
     category     => 'plugin.hascreensaver',
@@ -843,7 +843,9 @@ sub getPlayerAlarmInfo {
     return { alarm_active => 0, alarm_time => '' } unless $nextAlarm;
 
     my $timeStr = '';
-    my $epoch = eval { $nextAlarm->findNextTime() };
+    # Use read-only nextDue() — NEVER call findNextTime(), which mutates
+    # $alarm->{_nextDue} (and with undef $baseTime corrupts it to 1970).
+    my $epoch = eval { $nextAlarm->nextDue() };
     if (defined $epoch && $epoch > 0) {
         $timeStr = strftime('%H:%M', localtime($epoch));
     } elsif (eval { defined $nextAlarm->time() }) {

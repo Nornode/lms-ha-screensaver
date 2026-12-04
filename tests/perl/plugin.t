@@ -1115,4 +1115,57 @@ is(Plugins::HAScreenSaver::Plugin::formatWeatherIcon({ state => 'unknown' }),   
     is($p1->{slots}[0]{decimals}, '1',              'Player override falls back to global decimals');
 }
 
+# Alarm inspection: getPlayerAlarmInfo must use read-only nextDue() and NEVER call mutating findNextTime()
+{
+    no warnings qw(redefine once);
+    my $mockNextAlarm;
+    my $findNextTimeCalls = 0;
+
+    local $INC{'Slim/Utils/Alarm.pm'} = 1;
+    local *Slim::Utils::Alarm::getNextAlarm = sub { return $mockNextAlarm };
+
+    {
+        package MockAlarmObj;
+        sub new {
+            my ($class, %args) = @_;
+            return bless \%args, $class;
+        }
+        sub nextDue { return $_[0]->{next_due} }
+        sub time    { return $_[0]->{time_secs} }
+        sub findNextTime {
+            $findNextTimeCalls++;
+            die "findNextTime() must never be called by getPlayerAlarmInfo()";
+        }
+    }
+
+    my $ac = MockClient->new(id => 'aa:bb:cc:dd:ee:88', name => 'Alarm Radio');
+
+    # 1. Undef client returns inactive
+    my $noClient = Plugins::HAScreenSaver::Plugin::getPlayerAlarmInfo(undef);
+    is($noClient->{alarm_active}, 0,  'getPlayerAlarmInfo(undef) returns alarm_active => 0');
+    is($noClient->{alarm_time},   '', 'getPlayerAlarmInfo(undef) returns empty alarm_time');
+
+    # 2. No scheduled alarm returns inactive
+    $mockNextAlarm = undef;
+    my $noAlarm = Plugins::HAScreenSaver::Plugin::getPlayerAlarmInfo($ac);
+    is($noAlarm->{alarm_active}, 0,  'getPlayerAlarmInfo with no nextAlarm returns alarm_active => 0');
+    is($noAlarm->{alarm_time},   '', 'getPlayerAlarmInfo with no nextAlarm returns empty alarm_time');
+
+    # 3. Valid nextDue() formats HH:MM without ever calling findNextTime()
+    my $futureEpoch = 1796359200; # 2026-12-04 06:40 local (exact HH:MM checked via POSIX::strftime)
+    my $expectedHHMM = POSIX::strftime('%H:%M', localtime($futureEpoch));
+    $mockNextAlarm = MockAlarmObj->new(next_due => $futureEpoch, time_secs => 24000);
+    my $withDue = Plugins::HAScreenSaver::Plugin::getPlayerAlarmInfo($ac);
+    is($withDue->{alarm_active}, 1,             'getPlayerAlarmInfo with nextDue returns alarm_active => 1');
+    is($withDue->{alarm_time},   $expectedHHMM, 'getPlayerAlarmInfo formats HH:MM from nextDue()');
+    is($findNextTimeCalls,       0,             'getPlayerAlarmInfo never calls mutating findNextTime()');
+
+    # 4. Fallback to time() (seconds since midnight) when nextDue() is undef
+    $mockNextAlarm = MockAlarmObj->new(next_due => undef, time_secs => 23400); # 06:30
+    my $withFallback = Plugins::HAScreenSaver::Plugin::getPlayerAlarmInfo($ac);
+    is($withFallback->{alarm_active}, 1,       'getPlayerAlarmInfo fallback to time() returns alarm_active => 1');
+    is($withFallback->{alarm_time},   '06:30', 'getPlayerAlarmInfo formats HH:MM from time() fallback');
+    is($findNextTimeCalls,            0,       'getPlayerAlarmInfo fallback never calls findNextTime()');
+}
+
 done_testing();
